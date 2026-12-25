@@ -7,13 +7,16 @@ import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.Keybind;
 
-@ConfigGroup("monsterhider")
+@ConfigGroup(MonsterHiderConfig.GROUP)
 public interface MonsterHiderConfig extends Config
 {
+	String GROUP = "monsterhider";
+
 	@ConfigItem(
 		keyName = "toggleKeybind",
 		name = "Toggle Keybind",
-		description = "Keybind to toggle hiding monsters in the list. The hotkey does not consume the key press, so binds that produce a printable character (e.g. plain H) will also type into the chat input."
+		description = "Keybind to toggle hiding monsters in the list. The hotkey does not consume the key press, so binds that produce a printable character (e.g. plain H) will also type into the chat input.",
+		position = 0
 	)
 	default Keybind toggleKeybind()
 	{
@@ -23,10 +26,22 @@ public interface MonsterHiderConfig extends Config
 	@ConfigItem(
 		keyName = "npcNames",
 		name = "NPC Names",
-		description = "Comma-separated list of NPC names to hide (e.g., 'Goblin, Cow, Guard')"
+		description = "Comma-separated list of NPC names to hide (e.g., 'Goblin, Cow, Guard')",
+		position = 1
 	)
 	default String npcNames()
 	{
 		return "";
+	}
+
+	@ConfigItem(
+		keyName = "matchWholeName",
+		name = "Match Whole Name",
+		description = "Only hide NPCs whose full name is in the list. When off, 'Rat' also hides 'Giant rat' and 'Pirate'",
+		position = 2
+	)
+	default boolean matchWholeName()
+	{
+		return false;
 	}
 }
