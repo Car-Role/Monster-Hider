@@ -15,7 +15,7 @@ public interface MonsterHiderConfig extends Config
 	@ConfigItem(
 		keyName = "toggleKeybind",
 		name = "Toggle Keybind",
-		description = "Keybind to toggle hiding monsters in the list. The hotkey does not consume the key press, so binds that produce a printable character (e.g. plain H) will also type into the chat input.",
+		description = "Keybind to toggle hiding monsters in the list. The hotkey does not consume the key press, so binds that produce a printable character (e.g. plain H) will also type into the chat input, and typing them in chat will toggle hiding. Use a function key or a combination with Ctrl.",
 		position = 0
 	)
 	default Keybind toggleKeybind()

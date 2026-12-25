@@ -72,8 +72,8 @@ public class MonsterHiderPlugin extends Plugin
 				return;
 			}
 
-			// Don't fire while the user is focused on a text input widget
-			// (bank search, world-map search, dialog name input, report abuse, etc.).
+			// Don't fire while the user is focused on a text input widget. The normal chat
+			// line is not one, so a plain letter as the hotkey also toggles while chatting.
 			if (client.getFocusedInputFieldWidget() != null)
 			{
 				return;
