@@ -2,17 +2,20 @@ package com.monsterhider;
 
 import com.google.inject.Provides;
 import java.awt.event.KeyEvent;
-import java.util.HashSet;
-import java.util.Set;
 import javax.inject.Inject;
 import lombok.extern.slf4j.Slf4j;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
+import net.runelite.api.GameState;
 import net.runelite.api.NPC;
 import net.runelite.api.Renderable;
 import net.runelite.client.callback.ClientThread;
-import net.runelite.client.callback.Hooks;
+import net.runelite.client.callback.RenderCallback;
+import net.runelite.client.callback.RenderCallbackManager;
 import net.runelite.client.config.ConfigManager;
+import net.runelite.client.eventbus.Subscribe;
+import net.runelite.client.events.ConfigChanged;
+import net.runelite.client.events.ProfileChanged;
 import net.runelite.client.input.KeyListener;
 import net.runelite.client.input.KeyManager;
 import net.runelite.client.plugins.Plugin;
@@ -39,12 +42,19 @@ public class MonsterHiderPlugin extends Plugin
 	private ClientThread clientThread;
 
 	@Inject
-	private Hooks hooks;
+	private RenderCallbackManager renderCallbackManager;
 
 	private volatile boolean hideEnabled = false;
-	private final Set<String> npcNamesToHide = new HashSet<>();
+	private volatile NameMatcher npcsToHide = NameMatcher.NONE;
 
-	private final Hooks.RenderableDrawListener drawListener = this::shouldDraw;
+	private final RenderCallback renderCallback = new RenderCallback()
+	{
+		@Override
+		public boolean addEntity(Renderable renderable, boolean ui)
+		{
+			return shouldDraw(renderable);
+		}
+	};
 
 	private boolean hotkeyPressed = false;
 	private final KeyListener keyListener = new KeyListener()
@@ -62,8 +72,8 @@ public class MonsterHiderPlugin extends Plugin
 				return;
 			}
 
-			// Don't fire while the user is focused on a text input widget
-			// (bank search, world-map search, dialog name input, report abuse, etc.).
+			// Don't fire while the user is focused on a text input widget. The normal chat
+			// line is not one, so a plain letter as the hotkey also toggles while chatting.
 			if (client.getFocusedInputFieldWidget() != null)
 			{
 				return;
@@ -99,97 +109,71 @@ public class MonsterHiderPlugin extends Plugin
 	@Override
 	protected void startUp() throws Exception
 	{
-		keyManager.registerKeyListener(keyListener);
-		hooks.registerRenderableDrawListener(drawListener);
 		hideEnabled = false; // Default to showing all monsters on startup
 		hotkeyPressed = false;
 		updateNpcList();
+		keyManager.registerKeyListener(keyListener);
+		renderCallbackManager.register(renderCallback);
 		log.debug("Monster Hider started!");
 	}
 
 	@Override
 	protected void shutDown() throws Exception
 	{
-		hooks.unregisterRenderableDrawListener(drawListener);
+		renderCallbackManager.unregister(renderCallback);
 		keyManager.unregisterKeyListener(keyListener);
 		hideEnabled = false;
 		hotkeyPressed = false;
-		npcNamesToHide.clear();
+		npcsToHide = NameMatcher.NONE;
 		log.debug("Monster Hider stopped!");
+	}
+
+	@Subscribe
+	public void onConfigChanged(ConfigChanged event)
+	{
+		if (MonsterHiderConfig.GROUP.equals(event.getGroup()))
+		{
+			updateNpcList();
+		}
+	}
+
+	@Subscribe
+	public void onProfileChanged(ProfileChanged event)
+	{
+		updateNpcList();
 	}
 
 	private void toggleHiding()
 	{
-		hideEnabled = !hideEnabled;
-		updateNpcList();
+		boolean enabled = !hideEnabled;
+		hideEnabled = enabled;
 
+		String message = !enabled ? "Monster hiding disabled"
+			: npcsToHide.isEmpty() ? "Monster hiding enabled, but your NPC Names list is empty"
+			: "Monster hiding enabled";
 		clientThread.invoke(() ->
 		{
-			String message = hideEnabled ? "Monster hiding enabled" : "Monster hiding disabled";
-			client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message, null);
+			if (client.getGameState() == GameState.LOGGED_IN)
+			{
+				client.addChatMessage(ChatMessageType.GAMEMESSAGE, "", message, null);
+			}
 		});
 	}
 
 	private void updateNpcList()
 	{
-		npcNamesToHide.clear();
-
-		// Parse NPC names
-		String namesConfig = config.npcNames();
-		if (namesConfig != null && !namesConfig.trim().isEmpty())
-		{
-			for (String name : namesConfig.split(","))
-			{
-				String trimmed = name.trim();
-				if (!trimmed.isEmpty())
-				{
-					npcNamesToHide.add(trimmed.toLowerCase());
-				}
-			}
-		}
-	}
-
-	private boolean shouldHideNpc(NPC npc)
-	{
-		if (npc == null || npc.getName() == null)
-		{
-			return false;
-		}
-
-		// Check if NPC name is in the hide list
-		String npcName = npc.getName().toLowerCase();
-		for (String nameToHide : npcNamesToHide)
-		{
-			if (npcName.contains(nameToHide))
-			{
-				return true;
-			}
-		}
-
-		return false;
+		npcsToHide = new NameMatcher(config.npcNames(), config.matchWholeName());
 	}
 
 	// Render-callback hook: return false to skip drawing the renderable.
-	// Using Hooks.RenderableDrawListener instead of npc.setDead(true) ensures
+	// Using a RenderCallback instead of npc.setDead(true) ensures
 	// hiding works reliably for bosses and for NPCs going through state changes
 	// (freezing, phase transitions, shadow-realm swaps, etc.).
-	private boolean shouldDraw(Renderable renderable, boolean drawingUI)
+	private boolean shouldDraw(Renderable renderable)
 	{
-		if (!hideEnabled)
-		{
-			return true;
-		}
-
-		if (renderable instanceof NPC)
-		{
-			NPC npc = (NPC) renderable;
-			if (shouldHideNpc(npc))
-			{
-				return false;
-			}
-		}
-
-		return true;
+		return !hideEnabled
+			|| !(renderable instanceof NPC)
+			|| !npcsToHide.matches(((NPC) renderable).getName());
 	}
 
 	@Provides
